@@ -71,8 +71,13 @@ def load(path):
         binding['allowed_chats'] = [str(value) for value in binding['allowed_chats']]
         if not set(binding['allowed_users']) <= set(cfg['bots'][bot]['allowed_users']):
             raise ValueError('binding users must be allowed by the bot')
-        for field in ('commands', 'callback_values', 'callback_prefixes', 'topics', 'menu'):
+        for field in ('commands', 'callback_values', 'callback_prefixes', 'url_hosts', 'topics', 'menu'):
             binding.setdefault(field, [])
+        if any(not isinstance(value, str) or not re.fullmatch(
+                r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+',
+                value.lower()) for value in binding['url_hosts']):
+            raise ValueError('invalid url_hosts')
+        binding['url_hosts'] = [value.lower() for value in binding['url_hosts']]
         if any(not COMMAND.fullmatch(value) for value in binding['commands']):
             raise ValueError('invalid route command')
         binding.setdefault('default', False)
@@ -95,19 +100,23 @@ def load(path):
         if not set(binding['capabilities']) <= {'send', 'files', 'commands', 'topics'}:
             raise ValueError('unknown binding capability')
         if app and cfg['apps'][app]['mode'] == 'send' and any(binding[k] for k in (
-                'commands', 'callback_values', 'callback_prefixes', 'topics', 'default', 'telegram_links', 'date_ranges')):
+                'commands', 'callback_values', 'callback_prefixes', 'url_hosts', 'topics', 'default', 'telegram_links', 'date_ranges')):
             raise ValueError('send-only binding cannot receive updates')
         bindings[name] = binding
     for bot in cfg['bots']:
         selected = [b for b in bindings.values() if b['bot'] == bot]
         if not selected or sum(bool(b['default']) for b in selected) > 1:
             raise ValueError('bot needs bindings and at most one default route')
-        commands, topics, prefixes = set(), set(), set()
+        commands, topics, prefixes, url_hosts = set(), set(), set(), set()
         for binding in selected:
             public = {public_name(binding, name) for name in binding['commands']}
             if commands & public:
                 raise ValueError('command route collision')
             commands.update(public)
+            hosts = set(binding['url_hosts'])
+            if url_hosts & hosts:
+                raise ValueError('url host route collision')
+            url_hosts.update(hosts)
             prefix = binding['command_prefix']
             if prefix and prefix in prefixes:
                 raise ValueError('command namespace collision')

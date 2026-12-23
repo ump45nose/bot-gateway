@@ -1,7 +1,23 @@
 import re
+from urllib.parse import urlsplit
 
 LINK = re.compile(r'(?:@[A-Za-z][A-Za-z0-9_]{3,31}|(?:https?://)?(?:t\.me|telegram\.me)/[^\s]+)')
 DATES = re.compile(r'\d{4}-\d{2}-\d{2}\s+\d{4}-\d{2}-\d{2}')
+
+
+def matches_url_host(text, hosts):
+    if not hosts or not text:
+        return False
+    token = text.split(maxsplit=1)[0]
+    if not token.startswith(('http://', 'https://')):
+        return False
+    try:
+        parsed = urlsplit(token)
+    except ValueError:
+        return False
+    return (parsed.scheme in ('http', 'https') and parsed.username is None
+            and parsed.password is None and (parsed.hostname or '').lower() in hosts
+            and bool(parsed.path and parsed.path != '/'))
 
 
 def context(update):
@@ -47,7 +63,8 @@ def choose(cfg, store, bot, update):
             return single([b for b in matches if b in candidates], 'command_route', ctx)
     else:
         matches = [b for b in configured if b['telegram_links'] and LINK.fullmatch(ctx['text']) or
-                   b['date_ranges'] and DATES.fullmatch(ctx['text'])]
+                   b['date_ranges'] and DATES.fullmatch(ctx['text']) or
+                   matches_url_host(ctx['text'], b.get('url_hosts'))]
         if matches:
             return single([b for b in matches if b in candidates], 'content_route', ctx)
     if ctx['reply_message_id']:
